@@ -58,6 +58,43 @@ async def test_info_with_superroute(wmt_call, conn, simple_route,
     assert rdata['name'] == 'Super'
 
 
+async def test_info_include_extras(wmt_call, route_factory, mapname):
+    members = [dict(id=1, type='W', role=''),
+               dict(id=2, type='R', role='approach')]
+    route_factory(1, 'LINESTRING(0 0, 100 100)',
+                  name='Root', members=members,
+                  rel_members=[2], top=False, level=5)
+
+    _, data = await wmt_call('/v1/details/relation/1',
+                             params={'include': 'top,level,rel_members,members'})
+
+    assert data['top'] is False
+    assert data['members'] == members
+    if mapname == 'hiking':
+        assert data['level'] == 5
+        assert data['rel_members'] == [2]
+    else:
+        assert 'level' not in data
+        assert 'rel_members' not in data
+
+
+async def test_info_include_hierarchy(wmt_call, conn, route_factory, hierarchy_table):
+    route_factory(1, 'LINESTRING(0 0, 1 1)', name='Root')
+    route_factory(2, 'LINESTRING(0 0, 1 1)', name='Child')
+    route_factory(3, 'LINESTRING(0 0, 1 1)', name='Grandchild')
+
+    conn.execute(hierarchy_table.data.insert().values([
+        {'parent': 1, 'child': 2, 'depth': 2},
+        {'parent': 2, 'child': 3, 'depth': 2},
+    ]))
+
+    _, data = await wmt_call('/v1/details/relation/1', params={'include': 'hierarchy'})
+    h = data['hierarchy']
+    assert h['root'] == 1
+    assert set(h['nodes'].keys()) == {'1', '2', '3'}
+    assert h['edges']['1'] == [2]
+    assert h['edges']['2'] == [3]
+
 async def test_info_unknown(wmt_call, relations_table, route_table, hierarchy_table):
     status, _ = await wmt_call('/v1/details/relation/11', expect_success=False)
 

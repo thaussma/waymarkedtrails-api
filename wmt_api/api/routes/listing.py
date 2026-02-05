@@ -7,9 +7,24 @@ import sqlalchemy as sa
 
 from ...common.router import Router, needs_db
 from ...common import params
+from ...common.errors import APIError
 from ...output.route_list import RouteList
 from ...output.route_item import RouteItem
 from ...output.geojson import to_geojson_response
+
+
+def _opt_bool(req, name):
+    raw = req.params.get(name)
+    if raw is None:
+        return None
+    if isinstance(raw, list):
+        raw = raw[0]
+    raw = raw.lower()
+    if raw in ('1', 'true', 'yes'):
+        return True
+    if raw in ('0', 'false', 'no'):
+        return False
+    raise APIError(f"Parameter '{name}' must be 0/1 or true/false.")
 
 
 class APIListing(Router):
@@ -73,7 +88,23 @@ class APIListing(Router):
         res = RouteList(query=query, page=page)
 
         r = self.context.db.tables.routes.data
+        h = self.context.db.tables.hierarchy.data
         base = sa.select(*RouteItem.make_selectables(r))
+
+        has_parent = _opt_bool(req, 'has_parent')
+        has_children = _opt_bool(req, 'has_children')
+
+        if has_parent is not None:
+            parent_exists = sa.exists(
+                sa.select(1).where(h.c.child == r.c.id).where(h.c.depth == 2)
+            )
+            base = base.where(parent_exists if has_parent else sa.not_(parent_exists))
+
+        if has_children is not None:
+            child_exists = sa.exists(
+                sa.select(1).where(h.c.parent == r.c.id).where(h.c.depth == 2)
+            )
+            base = base.where(child_exists if has_children else sa.not_(child_exists))
 
         # First try: exact match of ref
         sql = base.where(sa.func.lower(r.c.ref) == query.lower()).limit(maxresults+1)

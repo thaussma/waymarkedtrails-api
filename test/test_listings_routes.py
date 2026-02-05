@@ -60,6 +60,23 @@ async def test_search(wmt_call, simple_segments, route_factory):
     assert len(data['results']) == 1
 
 
+async def test_search_hierarchy_filters(wmt_call, conn, route_factory, hierarchy_table):
+    route_factory(1, 'LINESTRING(0 0, 1 1)', name='Alpha Root')
+    route_factory(2, 'LINESTRING(0 0, 1 1)', name='Alpha Child')
+    route_factory(3, 'LINESTRING(0 0, 1 1)', name='Alpha Solo')
+
+    conn.execute(hierarchy_table.data.insert()
+                             .values({'parent': 1, 'child': 2, 'depth': 2}))
+
+    _, data = await wmt_call('/v1/list/search', params={'query': 'alpha', 'has_parent': '0'})
+    ids = {r['id'] for r in data['results']}
+    assert ids == {1, 3}
+
+    _, data = await wmt_call('/v1/list/search', params={'query': 'alpha', 'has_children': '1'})
+    ids = {r['id'] for r in data['results']}
+    assert ids == {1}
+
+
 async def test_segments(wmt_call, simple_routes):
     _, data = await wmt_call('/v1/list/segments',
                              params={'bbox': '50, 50, 1, 1', 'relations': '1,3'})
